@@ -1,0 +1,202 @@
+{
+  "packageBase": "dev.shipit.datawedgevsmlkit",
+  "summary": "Scan Bench times two scan paths on the same device. The ML Kit path decodes a synthetic 4032x3024 camera frame 11 times and reports the first scan and the median of the next 10. The DataWedge path times from a tap to the moment the scan intent arrives. The broken build uses a typical first-attempt setup: all formats, full-resolution input, a new scanner client per scan, and a receiver registered with RECEIVER_NOT_EXPORTED. The fixed build limits formats to Code 128 and EAN-13, downscales the input to 1280x960, reuses one scanner client, and registers the receiver with RECEIVER_EXPORTED.",
+  "breakDescription": "Broken build. DataWedge: the scan receiver is registered with RECEIVER_NOT_EXPORTED. DataWedge is a separate app, so its intent never reaches the receiver: the timer runs to 8 s and shows 'Timed out', with no crash and no log line from the app. ML Kit: the scanner detects all formats on a full 4032x3024 frame and creates a new client for every scan. The ML Kit guide says to restrict formats for speed and to stay at about 2 megapixels or less, so this setup makes ML Kit look slower than it needs to.",
+  "fixDescription": "Fixed build. The receiver is registered with RECEIVER_EXPORTED, so an intent from another app (DataWedge, or adb in the demo) arrives and the screen shows the value and the elapsed time. ML Kit uses setBarcodeFormats(FORMAT_CODE_128, FORMAT_EAN_13), downscales to 1280x960, and reuses one BarcodeScanner. The live camera path asks CameraX for a 1280x720 analysis target with STRATEGY_KEEP_ONLY_LATEST.",
+  "reproduces": false,
+  "flows": {
+    "cap-receiver-drops-scan": {
+      "variant": "broken",
+      "description": "DataWedge intent screen. It shows 'DataWedge: not on this device' and 'Receiver: RECEIVER_NOT_EXPORTED'. Tap Listen for scan and an on-screen timer starts. adb sends the same broadcast DataWedge would send (value SHIPIT-0042). Nothing arrives, and the timer runs to 'Timed out'.",
+      "steps": [
+        {
+          "launch": true
+        },
+        {
+          "waitMs": 1500
+        },
+        {
+          "tapText": "DataWedge intent"
+        },
+        {
+          "waitMs": 1500
+        },
+        {
+          "tapText": "Listen for scan"
+        },
+        {
+          "waitMs": 1500
+        },
+        {
+          "shell": "am broadcast -a dev.shipit.datawedgevsmlkit.SCAN -p dev.shipit.datawedgevsmlkit.broken --es com.symbol.datawedge.data_string SHIPIT-0042 --es com.symbol.datawedge.label_type LABEL-TYPE-CODE128"
+        },
+        {
+          "waitMs": 8000
+        }
+      ]
+    },
+    "cap-receiver-gets-scan": {
+      "variant": "fixed",
+      "description": "Same screen in the fixed build, showing 'Receiver: RECEIVER_EXPORTED'. Tap Listen for scan, then adb sends the same broadcast. 'Scan intent received' appears with SHIPIT-0042 and the time since the tap. That time includes the scripted 1.5 s wait, so it is not a scan speed.",
+      "steps": [
+        {
+          "launch": true
+        },
+        {
+          "waitMs": 1500
+        },
+        {
+          "tapText": "DataWedge intent"
+        },
+        {
+          "waitMs": 1500
+        },
+        {
+          "tapText": "Listen for scan"
+        },
+        {
+          "waitMs": 1500
+        },
+        {
+          "shell": "am broadcast -a dev.shipit.datawedgevsmlkit.SCAN -p dev.shipit.datawedgevsmlkit.fixed --es com.symbol.datawedge.data_string SHIPIT-0042 --es com.symbol.datawedge.label_type LABEL-TYPE-CODE128"
+        },
+        {
+          "waitMs": 3000
+        }
+      ]
+    },
+    "cap-mlkit-benchmark-broken": {
+      "variant": "broken",
+      "description": "Decode benchmark in the broken build. The config lines read 'Input: 4032x3024', 'Formats: All formats', 'Scanner: New client per scan'. Tap Run ML Kit benchmark: the 'Scan N of 11' counter runs, then the first-scan time, the median of the next 10 scans, and 'Decoded 2 of 2 barcodes' appear. The numbers are measured live on the capture device.",
+      "steps": [
+        {
+          "launch": true
+        },
+        {
+          "waitMs": 1500
+        },
+        {
+          "tapText": "Decode benchmark"
+        },
+        {
+          "waitMs": 1500
+        },
+        {
+          "tapText": "Run ML Kit benchmark"
+        },
+        {
+          "waitMs": 10000
+        },
+        {
+          "waitMs": 10000
+        },
+        {
+          "waitMs": 10000
+        }
+      ]
+    },
+    "cap-mlkit-benchmark-fixed": {
+      "variant": "fixed",
+      "description": "Decode benchmark in the fixed build. The config lines read 'Input: 1280x960', 'Formats: Code 128 + EAN-13', 'Scanner: One client, reused'. Tap Run ML Kit benchmark, then the first-scan time, the median, and 'Decoded 2 of 2 barcodes' appear. The numbers are measured live on the capture device.",
+      "steps": [
+        {
+          "launch": true
+        },
+        {
+          "waitMs": 1500
+        },
+        {
+          "tapText": "Decode benchmark"
+        },
+        {
+          "waitMs": 1500
+        },
+        {
+          "tapText": "Run ML Kit benchmark"
+        },
+        {
+          "waitMs": 10000
+        },
+        {
+          "waitMs": 5000
+        }
+      ]
+    },
+    "cap-home-broken-vs-fixed": {
+      "variant": "fixed",
+      "description": "Home screen of the fixed build: the green 'fixed build' badge and the three entry points (Decode benchmark, DataWedge intent, Camera scan). Use it as an establishing shot.",
+      "steps": [
+        {
+          "launch": true
+        },
+        {
+          "waitMs": 3000
+        }
+      ]
+    }
+  },
+  "snippets": {
+    "code-receiver-not-exported": {
+      "description": "Broken build config. The scan receiver uses RECEIVER_NOT_EXPORTED (line 14), so broadcasts from DataWedge, a separate app, are dropped. The same block also sets a new scanner client per scan and full-resolution input. In the fixed build, line 14 is RECEIVER_EXPORTED.",
+      "file": "app/src/broken/java/dev/shipit/demo/Variant.kt",
+      "startLine": 12,
+      "endLine": 19,
+      "highlight": [
+        14
+      ]
+    },
+    "code-register-receiver": {
+      "description": "Shared registration code. ContextCompat.registerReceiver takes the flag from the build variant, so the only difference between broken and fixed is one constant.",
+      "file": "app/src/main/java/dev/shipit/demo/DataWedge.kt",
+      "startLine": 47,
+      "endLine": 54,
+      "highlight": [
+        52
+      ]
+    },
+    "code-scan-once": {
+      "description": "The timed ML Kit call: optional downscale, then either the shared scanner or a new client, then process() and close. Each run times everything from line 62 to line 71.",
+      "file": "app/src/main/java/dev/shipit/demo/DecodeBenchmark.kt",
+      "startLine": 62,
+      "endLine": 71,
+      "highlight": [
+        63,
+        64,
+        65,
+        67
+      ]
+    },
+    "code-restrict-formats": {
+      "description": "Fixed build: the scanner looks only for the two formats the app expects. The ML Kit guide says restricting formats improves detector speed. The broken build passes FORMAT_ALL_FORMATS here.",
+      "file": "app/src/fixed/java/dev/shipit/demo/Variant.kt",
+      "startLine": 23,
+      "endLine": 30,
+      "highlight": [
+        25,
+        26,
+        27,
+        28
+      ]
+    },
+    "code-camera-resolution": {
+      "description": "Fixed build: the CameraX analysis stream targets 1280x720 with STRATEGY_KEEP_ONLY_LATEST. The broken build uses HIGHEST_AVAILABLE_STRATEGY with STRATEGY_BLOCK_PRODUCER.",
+      "file": "app/src/fixed/java/dev/shipit/demo/Variant.kt",
+      "startLine": 32,
+      "endLine": 43,
+      "highlight": [
+        33,
+        36,
+        37,
+        38,
+        39
+      ]
+    }
+  },
+  "notReproducible": [
+    "Real DataWedge scanning needs a Zebra device with DataWedge. An emulator has no DataWedge, so 'Soft trigger scan' and 'Set up DataWedge profile' are disabled there. The DataWedge-vs-ML Kit speed comparison the video is about must come from the owner's own Zebra device (never an employer device), using 'Soft trigger scan' for DataWedge and 'Camera scan' for ML Kit.",
+    "On the emulator, the scan intent is sent by adb (am broadcast) with the same action and extras the DataWedge profile is set up to send. It is a simulated intent, not a scan. The flow descriptions say so, and the time shown includes the scripted wait.",
+    "The live camera path (Camera scan) is not in any capture flow: the emulator's virtual camera does not show a real barcode. Tap-to-first-decode numbers must come from a run on real hardware.",
+    "Emulator ML Kit benchmark numbers come from a real run, but they reflect the host CPU, not a Zebra handheld. The script must label them as emulator numbers or re-measure on the device.",
+    "CHECK: on a real Zebra device, confirm that DataWedge's broadcast is dropped by a RECEIVER_NOT_EXPORTED receiver and delivered to a RECEIVER_EXPORTED one. On the emulator, confirm that the adb shell broadcast is dropped by the broken build (shell runs as a different UID from the app). Do not run adb as root, which may bypass the export check."
+  ]
+}
